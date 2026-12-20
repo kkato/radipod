@@ -43,7 +43,7 @@ cp -n config.example.json config.local.json
 
 ```json
 "rules": [
-  { "station": "TBS", "match": "日曜天国", "feed": "nichiyo", "title": "安住紳一郎の日曜天国", "image_url": "https://example.com/nichiyo.jpg" },
+  { "station": "TBS", "match": "日曜天国", "feed": "nichiten", "title": "安住紳一郎の日曜天国", "image_url": "https://example.com/nichiten.jpg" },
   { "station": "LFR", "match": "オードリーのオールナイトニッポン", "feed": "audrey", "title": "オードリーのオールナイトニッポン" }
 ]
 ```
