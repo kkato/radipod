@@ -89,11 +89,12 @@ func TestAuthenticationCoversFeedAndMedia(t *testing.T) {
 	if _, err := s.Save(e, func(path string) (float64, error) { return 60, os.WriteFile(path, []byte("0123456789"), 0600) }); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(s, Config{BaseURL: "http://example.com", Title: "test", User: "user", Password: "secret"})
+	all := func(store.Episode) bool { return true }
+	h, err := New(s, Config{BaseURL: "http://example.com", Title: "test", User: "user", Password: "secret", Feeds: []Feed{{Slug: "show", Title: "show", Match: all}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/feed.xml", "/media/" + e.ID + ".m4a", "/"} {
+	for _, path := range []string{"/feed.xml", "/feeds/show.xml", "/media/" + e.ID + ".m4a", "/"} {
 		for _, method := range []string{"GET", "HEAD"} {
 			for _, password := range []string{"", "wrong", "secret"} {
 				r := httptest.NewRequest(method, path, nil)
@@ -151,5 +152,64 @@ func TestNoPendingOrCorruptAudioPublished(t *testing.T) {
 	b, _ := io.ReadAll(w.Result().Body)
 	if strings.Contains(string(b), s.Dir) {
 		t.Fatal("filesystem path leaked")
+	}
+}
+
+func TestProgramFeedsFilterEpisodesAndUseOwnArtwork(t *testing.T) {
+	s, _ := store.New(t.TempDir())
+	start := time.Date(2026, 12, 20, 1, 0, 0, 0, time.FixedZone("JST", 9*3600))
+	for _, e := range []store.Episode{
+		{ID: "LFR_20261220010000", Station: "LFR", Title: "オードリーのオールナイトニッポン", Start: start, End: start.Add(time.Hour)},
+		{ID: "TBS_20261220100000", Station: "TBS", Title: "安住紳一郎の日曜天国", Start: start.Add(9 * time.Hour), End: start.Add(10 * time.Hour)},
+	} {
+		if _, err := s.Save(e, func(path string) (float64, error) { return 60, os.WriteFile(path, []byte("0123456789"), 0600) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lfr := func(e store.Episode) bool { return e.Station == "LFR" }
+	h, err := New(s, Config{BaseURL: "http://radio.example", Title: "radipod", ImageURL: "https://images.example/all.png", Feeds: []Feed{
+		{Slug: "audrey", Title: "オードリー", ImageURL: "https://images.example/audrey.png", Match: lfr},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w
+	}
+	w := get("/feeds/audrey.xml")
+	var rss feed.RSS
+	if err := xml.Unmarshal(w.Body.Bytes(), &rss); w.Code != 200 || err != nil {
+		t.Fatal(w.Code, err)
+	}
+	if rss.Channel.Title != "オードリー" || rss.Channel.Image == nil || rss.Channel.Image.URL != "https://images.example/audrey.png" || !strings.Contains(w.Body.String(), `<itunes:image href="https://images.example/audrey.png">`) {
+		t.Fatal(rss.Channel)
+	}
+	if len(rss.Channel.Items) != 1 || rss.Channel.Items[0].GUID.Value != "radipod:LFR_20261220010000" {
+		t.Fatal(rss.Channel.Items)
+	}
+	var combined feed.RSS
+	if err := xml.Unmarshal(get("/feed.xml").Body.Bytes(), &combined); err != nil || len(combined.Channel.Items) != 2 {
+		t.Fatal("combined feed must keep every episode", err)
+	}
+	for _, path := range []string{"/feeds/unknown.xml", "/feeds/audrey", "/feeds/audrey.rss"} {
+		if w := get(path); w.Code != http.StatusNotFound {
+			t.Fatalf("%s: status=%d", path, w.Code)
+		}
+	}
+	if body := get("/").Body.String(); !strings.Contains(body, "http://radio.example/feeds/audrey.xml") {
+		t.Fatal(body)
+	}
+	for _, bad := range [][]Feed{
+		{{Slug: "../x", Title: "x", Match: lfr}},
+		{{Slug: "x", Title: " ", Match: lfr}},
+		{{Slug: "x", Title: "x"}},
+		{{Slug: "x", Title: "x", Match: lfr, ImageURL: "file:///x.png"}},
+		{{Slug: "x", Title: "x", Match: lfr}, {Slug: "x", Title: "y", Match: lfr}},
+	} {
+		if _, err := New(s, Config{BaseURL: "http://radio.example", Title: "radipod", Feeds: bad}); err == nil {
+			t.Fatalf("accepted invalid feeds %+v", bad)
+		}
 	}
 }

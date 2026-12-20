@@ -60,7 +60,19 @@ func runConfigured(ctx context.Context, command string, args []string, out, errO
 		_, err := engine.Sync(ctx, cfg, time.Now(), dryRun)
 		return err
 	}
-	h, err := server.New(s, server.Config{BaseURL: cfg.BaseURL, Title: cfg.Title, ImageURL: cfg.ImageURL, User: os.Getenv("RADIPOD_HTTP_USER"), Password: os.Getenv("RADIPOD_HTTP_PASSWORD")})
+	var feeds []server.Feed
+	for _, f := range cfg.ProgramFeeds() {
+		rules := f.Rules
+		feeds = append(feeds, server.Feed{Slug: f.Slug, Title: f.Title, ImageURL: f.ImageURL, Match: func(e store.Episode) bool {
+			for _, r := range rules {
+				if r.Matches(e.Station, e.Title) {
+					return true
+				}
+			}
+			return false
+		}})
+	}
+	h, err := server.New(s, server.Config{BaseURL: cfg.BaseURL, Title: cfg.Title, ImageURL: cfg.ImageURL, Feeds: feeds, User: os.Getenv("RADIPOD_HTTP_USER"), Password: os.Getenv("RADIPOD_HTTP_PASSWORD")})
 	if err != nil {
 		return err
 	}

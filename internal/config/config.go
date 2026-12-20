@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,49 @@ import (
 type Rule struct {
 	Station string `json:"station"`
 	Match   string `json:"match"`
+	// Feed optionally publishes matching episodes at /feeds/{Feed}.xml
+	// with their own Title and ImageURL, in addition to /feed.xml.
+	Feed     string `json:"feed,omitempty"`
+	Title    string `json:"title,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
+}
+
+// Matches reports whether a program on station with title is selected by r.
+func (r Rule) Matches(station, title string) bool {
+	return station == r.Station && strings.Contains(strings.ToLower(title), strings.ToLower(r.Match))
+}
+
+// ProgramFeed is a per-program feed built from the rules that name it.
+type ProgramFeed struct {
+	Slug, Title, ImageURL string
+	Rules                 []Rule
+}
+
+var feedSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// ProgramFeeds groups rules by feed slug in order of first appearance.
+func (c Config) ProgramFeeds() []ProgramFeed {
+	var feeds []ProgramFeed
+	index := map[string]int{}
+	for _, r := range c.Rules {
+		if r.Feed == "" {
+			continue
+		}
+		i, ok := index[r.Feed]
+		if !ok {
+			i = len(feeds)
+			index[r.Feed] = i
+			feeds = append(feeds, ProgramFeed{Slug: r.Feed})
+		}
+		if feeds[i].Title == "" {
+			feeds[i].Title = r.Title
+		}
+		if feeds[i].ImageURL == "" {
+			feeds[i].ImageURL = r.ImageURL
+		}
+		feeds[i].Rules = append(feeds[i].Rules, r)
+	}
+	return feeds
 }
 
 type Config struct {
@@ -96,6 +140,28 @@ func (c Config) Validate() error {
 		}
 		if strings.TrimSpace(r.Match) == "" {
 			return fmt.Errorf("rule %d: match must not be blank", i+1)
+		}
+		if r.Feed == "" {
+			if r.Title != "" || r.ImageURL != "" {
+				return fmt.Errorf("rule %d: title and image_url require feed", i+1)
+			}
+			continue
+		}
+		if !feedSlugPattern.MatchString(r.Feed) {
+			return fmt.Errorf("rule %d: feed must be 1-64 lowercase letters, digits, or hyphens", i+1)
+		}
+		if err := feed.ValidateImageURL(r.ImageURL); err != nil {
+			return fmt.Errorf("rule %d: %w", i+1, err)
+		}
+	}
+	for _, f := range c.ProgramFeeds() {
+		if strings.TrimSpace(f.Title) == "" {
+			return fmt.Errorf("feed %q: title is required", f.Slug)
+		}
+		for _, r := range f.Rules {
+			if (r.Title != "" && r.Title != f.Title) || (r.ImageURL != "" && r.ImageURL != f.ImageURL) {
+				return fmt.Errorf("feed %q: rules disagree on title or image_url", f.Slug)
+			}
 		}
 	}
 	return nil

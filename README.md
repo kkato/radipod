@@ -35,6 +35,28 @@ cp -n config.example.json config.local.json
 ]
 ```
 
+`match` は番組名の部分一致で、英字の大文字・小文字は区別しません。全角・半角は区別するので、`./bin/radipod programs` で表示される番組名に合わせてください。
+
+### 番組ごとのフィード
+
+ルールに `feed` を付けると、全番組をまとめた `/feed.xml` に加えて、その番組だけの `/feeds/<feed>.xml` も配信します。AntennaPodで番組ごとに購読すると、それぞれの名前とカバーで表示されます。
+
+```json
+"rules": [
+  { "station": "TBS", "match": "日曜天国", "feed": "nichiyo", "title": "安住紳一郎の日曜天国", "image_url": "https://example.com/nichiyo.jpg" },
+  { "station": "LFR", "match": "オードリーのオールナイトニッポン", "feed": "audrey", "title": "オードリーのオールナイトニッポン" }
+]
+```
+
+| 項目 | 内容 |
+| --- | --- |
+| `feed` | URLに使う名前。英小文字・数字・ハイフン |
+| `title` | AntennaPodに表示する番組名。`feed` を付けたら必須 |
+| `image_url` | 番組のカバー画像のHTTP(S) URL。省略可 |
+
+同じ `feed` を複数のルールに付けると、1つのフィードにまとまります。`title` と `image_url` は1つのルールに書けば十分です。
+配信中のフィードの一覧は `base_url` + `/` で確認できます。
+
 ## 2. 起動
 
 macOS / Linuxで、Go 1.26以上とFFmpeg 4.3以上・ffprobeを用意します。
@@ -68,6 +90,7 @@ docker compose logs -f --tail=100
 
 AntennaPodに **`base_url` + `/feed.xml`** を登録します。
 例: `http://192.168.1.10:8080/feed.xml`
+[番組ごとのフィード](#番組ごとのフィード)を設定した場合は、`/feeds/<feed>.xml` を番組ごとに登録します。
 
 自宅Wi-Fiでダウンロードすれば、通勤中はオフラインで再生できます。
 外出先でストリーミングする場合はHTTPSで公開し、[Basic認証](.env.example)を設定します。AntennaPodにも同じユーザー名・パスワードを登録してください。
