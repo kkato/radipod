@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/kkato/radipod/internal/config"
@@ -31,9 +30,9 @@ func (e *Engine) Sync(ctx context.Context, cfg config.Config, now time.Time, dry
 	for _, s := range stations {
 		available[s.ID] = s.TimeFree == "1"
 	}
-	grouped := map[string][]string{}
+	grouped := map[string][]config.Rule{}
 	for _, r := range cfg.Rules {
-		grouped[r.Station] = append(grouped[r.Station], strings.ToLower(r.Match))
+		grouped[r.Station] = append(grouped[r.Station], r)
 	}
 	stationIDs := make([]string, 0, len(grouped))
 	for id := range grouped {
@@ -62,8 +61,8 @@ func (e *Engine) Sync(ctx context.Context, cfg config.Config, now time.Time, dry
 					continue
 				}
 				matches := false
-				for _, pattern := range grouped[station] {
-					if strings.Contains(strings.ToLower(p.Title), pattern) {
+				for _, rule := range grouped[station] {
+					if rule.Matches(station, p.Title) {
 						matches = true
 						break
 					}
